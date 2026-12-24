@@ -729,10 +729,20 @@ Class cOidcHandler is a cWebHttpHandler
     Procedure OnHttpPost String sPath String sContentType String sAcceptType DWord iSize
         String sErrorDescription
         Boolean bOk bHasDuplicates
-        String sData
+        String sData sMediaType
+        Integer iParameterPos
         tNameValuePair[] atParams
         
-        If (SizeOfString(sContentType) > 0 and sContentType <> C_OIDC_CONTENT_TYPE_APPLICATION_X_WWW_FORM_URL_ENCODED) Begin
+        // Compare only the media type: parameters such as ";charset=UTF-8" are allowed
+        Move sContentType to sMediaType
+        Move (Pos(";", sContentType)) to iParameterPos
+        
+        If (iParameterPos > 0) ;
+            Move (Left(sContentType, iParameterPos - 1)) to sMediaType
+        
+        Move (Lowercase(Trim(sMediaType))) to sMediaType
+        
+        If (SizeOfString(sContentType) > 0 and sMediaType <> C_OIDC_CONTENT_TYPE_APPLICATION_X_WWW_FORM_URL_ENCODED) Begin
             Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNSUPPORTED_MEDIA_TYPE C_OIDC_RESPONSE_REASON_UNSUPPORTED_MEDIA_TYPE
             If (SizeOfString(sContentType) = 0) Begin
                 Move C_OIDC_ERR_DESC_UNKNOWN_CONTENT_TYPE to sErrorDescription
