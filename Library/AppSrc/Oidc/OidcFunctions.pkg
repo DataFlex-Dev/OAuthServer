@@ -286,40 +286,46 @@ Function CurrentRequestURI for cWebApp String ByRef sOptHost Returns String
     Function_Return sURL
 End_Function
 
+// Removes the port from a loopback redirect URI. Only a numeric port directly after the exact host
+// localhost or 127.0.0.1 is removed: anything else is returned unchanged, so it has to match exactly.
 Function OidcRemoveLocalPort String sUri Returns String
-    Integer iPos iPortPos iSlashPos
-    String sBeginPart sEndPart
+    Integer iSchemePos iEndPos iDelimiterPos iPortPos iIndex
+    String sRest sAuthority sHost sPort sDelimiters
     
-    Move (Pos("localhost", Lowercase(sUri))) to iPos
-    If (not(iPos)) Begin
-        Move (Pos("127.0.0.1", sUri)) to iPos
-    End
-    
-    // Not a local uri
-    If (not(iPos)) ;
+    Move (Pos("://", sUri)) to iSchemePos
+    If (not(iSchemePos)) ;
         Function_Return sUri
     
-    // Find a port indicator
-    Move (Pos(":", sUri, iPos)) to iPortPos
+    Move (Right(sUri, Length(sUri) - iSchemePos - 2)) to sRest
     
-    // No port to remove
+    // The authority ends at the first "/", "?" or "#"
+    Move (Length(sRest) + 1) to iEndPos
+    Move "/?#" to sDelimiters
+    For iIndex from 1 to 3
+        Move (Pos(Mid(sDelimiters, 1, iIndex), sRest)) to iDelimiterPos
+        If (iDelimiterPos > 0 and iDelimiterPos < iEndPos) ;
+            Move iDelimiterPos to iEndPos
+    Loop
+    
+    Move (Left(sRest, iEndPos - 1)) to sAuthority
+    Move (RightPos(":", sAuthority)) to iPortPos
     If (not(iPortPos)) ;
         Function_Return sUri
     
-    // Remove port from iPortPos till the next slash (or till the end of the url if no slash exists)
-    Move (Pos("/", sUri, iPos)) to iSlashPos
-    If (iSlashPos) Begin
-        Move (Left(sUri, iPortPos - 1)) to sBeginPart
-        Move (Right(sUri, SizeOfString(sUri) - iSlashPos + 1)) to sEndPart
-    End
-    Else Begin
-        // example: http://localhost:50123
-        Move (Left(sUri, iPortPos - 1)) to sBeginPart
-        Move "" to sEndPart
-    End
+    Move (Left(sAuthority, iPortPos - 1)) to sHost
+    If (Lowercase(sHost) <> "localhost" and sHost <> "127.0.0.1") ;
+        Function_Return sUri
     
+    Move (Right(sAuthority, Length(sAuthority) - iPortPos)) to sPort
+    If (sPort = "") ;
+        Function_Return sUri
     
-    Function_Return (sBeginPart + sEndPart)
+    For iIndex from 1 to (Length(sPort))
+        If (not(Pos(Mid(sPort, 1, iIndex), "0123456789"))) ;
+            Function_Return sUri
+    Loop
+    
+    Function_Return (Left(sUri, iSchemePos + 2) + sHost + Right(sRest, Length(sRest) - iEndPos + 1))
 End_Function
 
 Function ApplicationBaseURL for cWebHttpHandler Returns String

@@ -802,7 +802,7 @@ Class cOidcHandler is a cWebHttpHandler
     Procedure HandleAuthorizationEndpoint
         Handle hoOidcProvider
         Boolean bHasDuplicateParams bExists bValidRedirect bOk bPromptNone bUserLoggedIn
-        Boolean bLoginRequired bConsentRequired bSelectAccountRequired bCodeChallengeExists bCodeChallengeMethodExists bMaxAgeExpired
+        Boolean bLoginRequired bConsentRequired bCodeChallengeExists bCodeChallengeMethodExists bMaxAgeExpired
         String sVerb sScope sResponseType sClientId sRedirectUri sCodeChallenge sCodeChallengeMethod sMaxAge sRequest
         String sNonce sResponseMode sPrompt sUserId sAuthCode
         tOidcClient tClient
@@ -934,6 +934,10 @@ Class cOidcHandler is a cWebHttpHandler
         Get RequestParameter C_OIDC_PARAM_CODE_CHALLENGE (&bCodeChallengeExists) to sCodeChallenge
         Get RequestParameter C_OIDC_PARAM_CODE_CHALLENGE_METHOD (&bCodeChallengeMethodExists) to sCodeChallengeMethod
         
+        // RFC 7636 section 4.3: the method defaults to "plain"
+        If (bCodeChallengeExists and not(bCodeChallengeMethodExists) and tClient.sClientType <> C_OIDC_CLIENT_TYPE_PUBLIC) ;
+            Move C_OIDC_CODE_CHALLENGE_PLAIN to sCodeChallengeMethod
+        
         // Now we check for code_challenge and code_challenge_method if the client is public (optional for confidential clients)
         If (tClient.sClientType = C_OIDC_CLIENT_TYPE_PUBLIC) Begin
             If (not(bCodeChallengeExists)) Begin
@@ -945,12 +949,12 @@ Class cOidcHandler is a cWebHttpHandler
                 Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE_METHOD
                 Procedure_Return
             End
-            
-            // Validate code_challenge_method
-            If (sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_PLAIN and sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_S256) Begin
-                Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_CODE_CHALLENGE_METHOD
-                Procedure_Return
-            End
+        End
+        
+        // Validate code_challenge_method
+        If (bCodeChallengeExists and sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_PLAIN and sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_S256) Begin
+            Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_CODE_CHALLENGE_METHOD
+            Procedure_Return
         End
         
         // Check for nonce param (OIDC id token)
@@ -1001,67 +1005,40 @@ Class cOidcHandler is a cWebHttpHandler
             End
         End
         
-        // Check prompt type
+        // Check prompt type, sPrompt stays empty when the parameter is absent
         Get RequestParameter C_OIDC_PARAM_PROMPT (&bExists) to sPrompt
-        If (bExists) Begin
-            Move (Trim(sPrompt)) to sPrompt
-            Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_NONE to bPromptNone
-            
-            // If this parameter contains none with any other value, an error is returned.
-            If (bPromptNone and Pos(C_OIDC_CHARACTER_SPACE, sPrompt)) Begin
-                Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_REQUEST
+        Move (Trim(sPrompt)) to sPrompt
+        Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_NONE to bPromptNone
+        
+        // If this parameter contains none with any other value, an error is returned.
+        If (bPromptNone and Pos(C_OIDC_CHARACTER_SPACE, sPrompt)) Begin
+            Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_REQUEST
+            Procedure_Return
+        End
+        
+        If (bPromptNone) Begin
+            // Check is logged in, not logged in = error
+            If (not(bUserLoggedIn)) Begin
+                Send ErrorRedirect C_OIDC_ERR_LOGIN_REQUIRED C_OIDC_ERR_DESC_LOGIN_REQUIRED
                 Procedure_Return
             End
             
-            If (bPromptNone) Begin
-                // Check is logged in, not logged in = error
-                If (not(bUserLoggedIn)) Begin
-                    Send ErrorRedirect C_OIDC_ERR_LOGIN_REQUIRED C_OIDC_ERR_DESC_LOGIN_REQUIRED
-                    Procedure_Return
-                End
-            
-                // Check consent, no consent = error
-                Get ValidateConsent of hoOidcProvider tClient asScopes to bOk
-                If (not(bOk)) Begin
-                    Send ErrorRedirect C_OIDC_ERR_CONSENT_REQUIRED C_OIDC_ERR_DESC_CONSENT_REQUIRED
-                    Procedure_Return
-                End
-            
-                // Take current session account as selected account
-            End
-            Else Begin
-                // If prompt contains Login we force a login or when max age is expired
-                Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_LOGIN          to bLoginRequired
-                Move (bLoginRequired or bMaxAgeExpired)                                   to bLoginRequired
-                Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_CONSENT        to bConsentRequired
-                Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_SELECT_ACCOUNT to bSelectAccountRequired
-            End
-            
-            If (bLoginRequired) Begin
-                Send LoginRedirect
+            // Check consent, no consent = error
+            Get ValidateConsent of hoOidcProvider tClient asScopes to bOk
+            If (not(bOk)) Begin
+                Send ErrorRedirect C_OIDC_ERR_CONSENT_REQUIRED C_OIDC_ERR_DESC_CONSENT_REQUIRED
                 Procedure_Return
             End
             
-            If (bConsentRequired) Begin
-                // Always ask for consent
-                If (not(bUserLoggedIn) or bMaxAgeExpired) Begin
-                    Send LoginRedirect
-                    Procedure_Return
-                End
-
-                Send ConsentRedirect
-                Procedure_Return
-            End
-            
-            If (bSelectAccountRequired) Begin
-                // ToDo: determine what we do here :D
-            End
+            // Take current session account as selected account
         End
         Else Begin
-            // Default flow: 1) Check existing authentication (show login page if not authenticated)
-            //               2) Check for consent (existing in backend or show consent screen) 
-            //               3) Check for account selection (for no prompt the server can select the current session account by default)
-            If (not(bUserLoggedIn) or bMaxAgeExpired) Begin
+            // Every other prompt value, including unknown ones, needs authentication and consent.
+            // "select_account" uses the current session account.
+            Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_LOGIN   to bLoginRequired
+            Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_CONSENT to bConsentRequired
+            
+            If (bLoginRequired or not(bUserLoggedIn) or bMaxAgeExpired) Begin
                 Send LoginRedirect
                 Procedure_Return
             End
@@ -1069,7 +1046,7 @@ Class cOidcHandler is a cWebHttpHandler
             // Check for consent
             Get ValidateConsent of hoOidcProvider tClient asScopes to bOk
             
-            If (not(bOk)) Begin
+            If (bConsentRequired or not(bOk)) Begin
                 Send ConsentRedirect
                 Procedure_Return
             End
@@ -1194,7 +1171,8 @@ Class cOidcHandler is a cWebHttpHandler
         Set psOriginalScope to tCode.sScope
         Set pbScopeChanged  to tCode.bScopeChanged
         
-        If (bValidatePkce) Begin
+        // A stored code_challenge must always be verified, also for confidential clients (RFC 9700 section 2.1.1)
+        If (bValidatePkce or SizeOfString(tCode.sCodeChallenge) > 0) Begin
             Get RequestParameter C_OIDC_PARAM_CODE_VERIFIER (&bExists) to sCodeVerifier
             // Validate the code_verifier to be the same as tCode.sCodeChallenge by using the same tCode.sCodeChallengeMethod
             Get ValidatePkce sCodeVerifier tCode to bOk
@@ -1698,6 +1676,14 @@ Class cOidcHandler is a cWebHttpHandler
         Set ptClient to tClient
         If (tClient.sClientId <> sClientId) ;
             Move sClientId to tClient.sClientId // For logging purposes
+        
+        // Unknown and disabled clients get the same answer
+        If (not(tClient.bEnabled)) Begin
+            Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNAUTHORIZED C_OIDC_RESPONSE_REASON_UNAUTHORIZED
+            Send AddHttpResponseHeader C_OIDC_HTTP_HEADER_WWW_AUTHENTICATE C_OIDC_HTTP_HEADER_VALUE_WWW_AUTH_BASIC
+            Send SendErrorJson C_OIDC_ERR_INVALID_CLIENT C_OIDC_ERR_DESC_INVALID_CLIENT False
+            Function_Return False
+        End
         
         If (tClient.sClientType = C_OIDC_CLIENT_TYPE_PUBLIC) Begin
             // Public clients need to do PKCE

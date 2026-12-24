@@ -28,6 +28,10 @@ Current Version: 1.1.3
 - Fixed `cOidcSessionManager` not being able to log a user in: the session key was not stored on a first visit, `cOidcProviderStandard` did not return the password hash, and a user without an email address got an empty login name.
 - Fixed `cOidcSessionManager.UserLogin` sending `OnValidateToken` to itself, which raised an error and skipped `OnUserAuthentication`.
 - Fixed `cOidcSessionManager` not revoking the token family when a used or revoked refresh token is presented.
+- **Security:** fixed the loopback redirect URI check removing more than the port, so a URI such as `http://localhost:1@example.com/cb` matched a registered `http://localhost/cb`.
+- **Security:** fixed `prompt=select_account` and unknown `prompt` values issuing a code without checking login and consent.
+- **Security:** fixed confidential clients being able to skip PKCE by leaving out `code_verifier` after sending a `code_challenge`. A missing `code_challenge_method` now defaults to `plain`, and unknown methods are rejected for all clients.
+- **Security:** fixed disabled clients still being able to use the token, introspection and revocation endpoints.
 
 ### Action needed when upgrading
 - **Roles:** users now only get scopes granted by their roles or a default role, including `openid` and `offline_access`. Before upgrading, check that no client relied on a scope that no role grants.
