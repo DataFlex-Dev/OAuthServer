@@ -666,18 +666,18 @@ Class cOidcProvider is a cWebComponent
             // Expiries + custom claims included
             Get GenerateTokens tRefreshToken.sUserId tRefreshToken.sClientId asScopes   ;
                                (&sIdToken) (&sAccessToken) (&sRefreshToken)             ;
-                               (&ubiExpiresAt) asRefreshScopes "" tRefreshToken.sFamilyId tOptExpiries tOptCustomClaims to iRetVal
+                               (&ubiExpiresAt) asRefreshScopes tRefreshToken.sFamilyId "" tOptExpiries tOptCustomClaims to iRetVal
         End
         Else If (num_arguments > 6) Begin
             // Expiries included
             Get GenerateTokens tRefreshToken.sUserId tRefreshToken.sClientId asScopes   ;
                                (&sIdToken) (&sAccessToken) (&sRefreshToken)             ;
-                               (&ubiExpiresAt) asRefreshScopes "" tRefreshToken.sFamilyId tOptExpiries  to iRetVal
+                               (&ubiExpiresAt) asRefreshScopes tRefreshToken.sFamilyId "" tOptExpiries  to iRetVal
         End
         Else Begin
             Get GenerateTokens tRefreshToken.sUserId tRefreshToken.sClientId asScopes   ;
                                (&sIdToken) (&sAccessToken) (&sRefreshToken)             ;
-                               (&ubiExpiresAt) asRefreshScopes "" tRefreshToken.sFamilyId to iRetVal
+                               (&ubiExpiresAt) asRefreshScopes tRefreshToken.sFamilyId to iRetVal
         End
 
         Function_Return iRetVal
@@ -724,6 +724,9 @@ Class cOidcProvider is a cWebComponent
         Move atClaims[iIndex].sValue to ubiIat
            
         // Generate tokens (ID token only if scope contains "openid", refresh token only if scope contains "offline_access")
+        // openid is about this response, so it checks asScopes. offline_access is about whether the grant continues,
+        // so it checks asRefreshScopes: a client requesting a subset without it must still get a new refresh token.
+        // Callers must verify beforehand that offline_access is still allowed (see HandleRefreshTokenGrant).
         Move (SearchArray(C_OIDC_SCOPE_OPENID,         asScopes) >= 0) to bGenerateIdToken
         Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asRefreshScopes) >= 0) to bGenerateRefreshToken
         
@@ -797,7 +800,7 @@ Class cOidcProvider is a cWebComponent
         If (bGenerateRefreshToken) Begin
             Get FilterClaimsForToken C_OIDC_TOKEN_REFRESH_TOKEN bGenerateAccessToken asScopes atClaims to atRefreshTokenClaims
             // Inject system claims
-            If (bExpiryOverride and tOptExpiries.iIDTokenLifetime <> 0) Begin
+            If (bExpiryOverride and tOptExpiries.iRefreshTokenLifetime <> 0) Begin
                 Move (ubiIat + tOptExpiries.iRefreshTokenLifetime) to ubiRefreshExpiry
             End
             Else Begin

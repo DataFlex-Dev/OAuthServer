@@ -16,6 +16,9 @@ Current Version: 1.1.3
 - The token response of a refresh now contains `scope` when it differs from the originally granted scope, and the request audit logs the issued scopes.
 - The hosting web application's silent session refresh (`cOidcSessionManager`) applies the same scope check.
 - Added `sScope` to the `tOidcRefreshToken` struct. When calling `GenerateTokensRefreshCode` directly, set it to give the new refresh token a different scope than the access token.
+- Fixed rotated refresh tokens starting a new token family, so reuse of an old refresh token did not revoke the newer ones. Tokens rotated before this version keep their separate families.
+- Fixed `cOidcSessionManager.UserLogin` passing one argument too many to `GenerateTokens`, so the session key claim and the token lifetime overrides (including the session timeout without "remember me") were not applied as intended.
+- Fixed the refresh token lifetime override being applied based on the ID token lifetime.
 
 
 ## 1.1.2

@@ -239,7 +239,7 @@ Class cOidcSessionManager is a cWebSessionManager
                 Move C_OIDC_CUSTOM_CLAIM_SESSION_KEY    to tCustomClaims.atRefreshClaims[0].sName
                 Move sSessionKey                        to tCustomClaims.atRefreshClaims[0].sValue
                 
-                Get GenerateTokens of hoOidcProvider sUserId (psWebappClientId(Self)) asScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) asScopes sSessionKey "" "" tExpiries tCustomClaims to iRetVal
+                Get GenerateTokens of hoOidcProvider sUserId (psWebappClientId(Self)) asScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) asScopes sSessionKey "" tExpiries tCustomClaims to iRetVal
                 
                 If (iRetVal = C_OIDC_GENERATE_TOKENS_SUCCESS) Begin
                     Send SetAccessTokenCookie sAccessToken ubiExpiresAt
