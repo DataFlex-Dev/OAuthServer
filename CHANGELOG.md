@@ -22,6 +22,7 @@ Current Version: 1.1.3
 - **Security:** fixed the authorization endpoint not removing scopes the user is not authorized for. Such scopes ended up in the authorization code and in the issued grant.
 - **Security:** fixed the code exchange issuing the full scope of the authorization code when none of its scopes were still allowed. It now returns `invalid_scope`.
 - The code exchange also checks the client's scopes, and the refresh token keeps the scope of the authorization code (without `offline_access` when that is no longer allowed).
+- Fixed the `IMPLICIT` consent audit entry recording the requested scopes instead of the granted ones. Entries written by earlier versions can list scopes that were never granted.
 
 ### Action needed when upgrading
 - **Roles:** users now only get scopes granted by their roles or a default role, including `openid` and `offline_access`. Before upgrading, check that no client relied on a scope that no role grants.

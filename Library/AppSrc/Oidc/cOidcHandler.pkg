@@ -1068,7 +1068,7 @@ Class cOidcHandler is a cWebHttpHandler
             Move sClientId                      to tConsent.sClientId
             Move sUserId                        to tConsent.sSubId
             Move C_OIDC_CONSENT_ACTION_IMPLICIT to tConsent.sAction
-            Move sScope                         to tConsent.sScopes
+            Move (StrJoinFromArray(asScopes, C_OIDC_CHARACTER_SPACE)) to tConsent.sScopes
             Move (CurrentDateTime())            to tConsent.dtPerformedAt
             Move sUserId                        to tConsent.sPerformedBy
             
