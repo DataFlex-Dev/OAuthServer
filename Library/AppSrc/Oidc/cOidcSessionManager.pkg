@@ -78,6 +78,11 @@ Class cOidcSessionManager is a cWebSessionManager
         
         // Clear session props
         Send UpdateSessionProperties True
+        
+        // The base class validates the session key and stores it in psSessionKey, which a first login needs
+        Forward Get ValidateSession sSessionKey to bOk
+        If (not(bOk)) ;
+            Function_Return False
     
         // Get provider        
         Get ProviderHandle to hoOidcProvider
@@ -245,7 +250,7 @@ Class cOidcSessionManager is a cWebSessionManager
                     Send SetAccessTokenCookie sAccessToken ubiExpiresAt
                     Send SetRefreshTokenCookie sRefreshToken
                     
-                    Send OnValidateToken sAccessToken (&bOk) (&tToken)
+                    Send OnValidateToken of hoOidcProvider sAccessToken (&bOk) (&tToken)
                     If (bOk) Begin // Should always be ok... just in case it is not
                         Send OnUserAuthentication of hoOidcProvider sUserId (StrSplitToArray(tToken.sScope, C_OIDC_CHARACTER_SPACE))
                     End
@@ -289,8 +294,14 @@ Class cOidcSessionManager is a cWebSessionManager
             Function_Return False
         
         Send OnGetRefreshTokenInfo of hoOidcProvider tToken.sJTI (&tRefreshTokenInfo)
-        // Check revoked/used (or if the token is not found)
-        If (tRefreshTokenInfo.bRevoked or tRefreshTokenInfo.bUsed or tRefreshTokenInfo.sJTI <> tToken.sJTI) Begin
+        // Reuse of a used or revoked token revokes the whole family, as on the token endpoint
+        If (tRefreshTokenInfo.bRevoked or tRefreshTokenInfo.bUsed) Begin
+            Send OnTokenFamilyRevocation of hoOidcProvider tToken.sJTI
+            Function_Return False
+        End
+        
+        // Token not found
+        If (tRefreshTokenInfo.sJTI <> tToken.sJTI) Begin
             Function_Return False
         End
         
@@ -377,7 +388,12 @@ Class cOidcSessionManager is a cWebSessionManager
         Else Begin
             Get ptCurrentUser to tUserInfo
             
-            Set psLoginName to tUserInfo.sEmail
+            // Not every user source has an email address, psLoginName must not be empty for a logged in user
+            If (SizeOfString(tUserInfo.sEmail) > 0) ;
+                Set psLoginName to tUserInfo.sEmail
+            Else ;
+                Set psLoginName to tUserInfo.sPreferredUsername
+                
             Set psUsername to tUserInfo.sPreferredUsername
             
             Send OnSessionPropertiesSet
