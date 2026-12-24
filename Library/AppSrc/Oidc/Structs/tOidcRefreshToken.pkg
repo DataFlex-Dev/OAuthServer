@@ -8,4 +8,6 @@ Struct tOidcRefreshToken
     Boolean bRevoked
     String  sFamilyId
     String  sAccessJti
+    // Originally granted scopes (space separated), used when rotating the token. Not persisted.
+    String  sScope
 End_Struct

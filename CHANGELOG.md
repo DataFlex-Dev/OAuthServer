@@ -1,11 +1,21 @@
 # Changelog
 
 ## Table of Contents
+- [1.1.3](#113)
 - [1.1.2](#112)
 - [1.1.0](#110)
 
 With every version, there are some improvements, the improvements are listed below per version number.
-Current Version: 1.1.2
+Current Version: 1.1.3
+
+
+## 1.1.3
+- Fixed the refresh token grant not re-checking scopes: the access and ID token are now limited to the originally granted scopes that the client and the user are still allowed to have (and to the requested subset, if any).
+- The new refresh token keeps the originally granted scope (RFC 6749 section 6), so a temporarily removed permission or a requested subset no longer narrows later refreshes.
+- A refresh is rejected with `invalid_grant` when the client or the user is no longer allowed `offline_access`, and with `invalid_scope` when no requested scope remains.
+- The token response of a refresh now contains `scope` when it differs from the originally granted scope, and the request audit logs the issued scopes.
+- The hosting web application's silent session refresh (`cOidcSessionManager`) applies the same scope check.
+- Added `sScope` to the `tOidcRefreshToken` struct. When calling `GenerateTokensRefreshCode` directly, set it to give the new refresh token a different scope than the access token.
 
 
 ## 1.1.2

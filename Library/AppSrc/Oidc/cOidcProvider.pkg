@@ -646,36 +646,45 @@ Class cOidcProvider is a cWebComponent
  
         Send OnConsumeAuthCode tCode.sAuthCode    
         
-        Get GenerateTokens tCode.sUserId tCode.sClientId asFinalScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) "" tCode.sNonce to iRetVal
+        Get GenerateTokens tCode.sUserId tCode.sClientId asFinalScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) asFinalScopes "" tCode.sNonce to iRetVal
         Function_Return iRetVal
     End_Function
     
     Function GenerateTokensRefreshCode tOidcRefreshToken tRefreshToken String[] asScopes String ByRef sIdToken String ByRef sAccessToken String ByRef sRefreshToken UBigInt ByRef ubiExpiresAt tOidcExpiries tOptExpiries tOidcCustomClaims tOptCustomClaims Returns Integer
         Integer iRetVal
+        String[] asRefreshScopes
+        
+        // asScopes applies to the access and ID token. The new refresh token keeps the original grant.
+        If (SizeOfString(tRefreshToken.sScope) > 0) Begin
+            Move (StrSplitToArray(tRefreshToken.sScope, C_OIDC_CHARACTER_SPACE)) to asRefreshScopes
+        End
+        Else Begin
+            Move asScopes to asRefreshScopes
+        End
 
         If (num_arguments > 7) Begin
             // Expiries + custom claims included
             Get GenerateTokens tRefreshToken.sUserId tRefreshToken.sClientId asScopes   ;
                                (&sIdToken) (&sAccessToken) (&sRefreshToken)             ;
-                               (&ubiExpiresAt) "" tRefreshToken.sFamilyId tOptExpiries tOptCustomClaims to iRetVal
+                               (&ubiExpiresAt) asRefreshScopes "" tRefreshToken.sFamilyId tOptExpiries tOptCustomClaims to iRetVal
         End
         Else If (num_arguments > 6) Begin
             // Expiries included
             Get GenerateTokens tRefreshToken.sUserId tRefreshToken.sClientId asScopes   ;
                                (&sIdToken) (&sAccessToken) (&sRefreshToken)             ;
-                               (&ubiExpiresAt) "" tRefreshToken.sFamilyId tOptExpiries  to iRetVal
+                               (&ubiExpiresAt) asRefreshScopes "" tRefreshToken.sFamilyId tOptExpiries  to iRetVal
         End
         Else Begin
             Get GenerateTokens tRefreshToken.sUserId tRefreshToken.sClientId asScopes   ;
                                (&sIdToken) (&sAccessToken) (&sRefreshToken)             ;
-                               (&ubiExpiresAt) "" tRefreshToken.sFamilyId               to iRetVal
+                               (&ubiExpiresAt) asRefreshScopes "" tRefreshToken.sFamilyId to iRetVal
         End
 
         Function_Return iRetVal
     End_Function
 
     { Visibility=Private }
-    Function GenerateTokens String sUserId String sClientId String[] asScopes String ByRef sIdToken String ByRef sAccessToken String ByRef sRefreshToken UBigInt ByRef ubiExpiresAt String sOptFamilyId String sOptNonce tOidcExpiries tOptExpiries tOidcCustomClaims tOptCustomClaims Returns Integer
+    Function GenerateTokens String sUserId String sClientId String[] asScopes String ByRef sIdToken String ByRef sAccessToken String ByRef sRefreshToken UBigInt ByRef ubiExpiresAt String[] asRefreshScopes String sOptFamilyId String sOptNonce tOidcExpiries tOptExpiries tOidcCustomClaims tOptCustomClaims Returns Integer
         String sFamilyId sNonce sScopes sSystemAudience sJti sAccessJti
         tNameValuePair[] atClaims atIdTokenClaims atAccessTokenClaims atRefreshTokenClaims
         tNameValuePair tNvpSearch
@@ -686,19 +695,19 @@ Class cOidcProvider is a cWebComponent
         tOidcRefreshToken tRefreshToken
         tOidcCustomClaims tCustomClaims
 
-        If (num_arguments > 7) Begin
+        If (num_arguments > 8) Begin
             Move sOptFamilyId to sFamilyId
         End
 
-        If (num_arguments > 8) Begin
+        If (num_arguments > 9) Begin
             Move sOptNonce to sNonce
         End
 
-        If (num_arguments > 9) Begin
+        If (num_arguments > 10) Begin
             Move True to bExpiryOverride
         End
 
-        If (num_arguments > 10) Begin
+        If (num_arguments > 11) Begin
             Move tOptCustomClaims to tCustomClaims
         End
 
@@ -716,7 +725,7 @@ Class cOidcProvider is a cWebComponent
            
         // Generate tokens (ID token only if scope contains "openid", refresh token only if scope contains "offline_access")
         Move (SearchArray(C_OIDC_SCOPE_OPENID,         asScopes) >= 0) to bGenerateIdToken
-        Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asScopes) >= 0) to bGenerateRefreshToken
+        Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asRefreshScopes) >= 0) to bGenerateRefreshToken
         
         Send OnGetClientInfo sClientId (&tClient)
         
@@ -797,7 +806,7 @@ Class cOidcProvider is a cWebComponent
             Get AddTokenClaim C_OIDC_CLAIM_EXPIRY ubiRefreshExpiry atRefreshTokenClaims to atRefreshTokenClaims
             
             // scopes
-            Get AddTokenClaim C_OIDC_CLAIM_SCOPE sScopes atRefreshTokenClaims to atRefreshTokenClaims
+            Get AddTokenClaim C_OIDC_CLAIM_SCOPE (StrJoinFromArray(asRefreshScopes, C_OIDC_CHARACTER_SPACE)) atRefreshTokenClaims to atRefreshTokenClaims
             
             // Set audience to ourself (By default we use the base URL)
             Send OnGetSystemAudience (&sSystemAudience)

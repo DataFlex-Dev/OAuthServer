@@ -1235,7 +1235,7 @@ Class cOidcHandler is a cWebHttpHandler
         tOidcClient tClient
         tOidcRefreshToken tRefreshToken
         tOidcUserInfo tUserInfo
-        String[] asOriginalScopes asReqScopes asScopes
+        String[] asOriginalScopes asReqScopes asScopes asClientScopes asUserScopes asAllowedScopes
         Integer iSearchIndex iRetVal
         UBigInt ubiExpiresAt
         tOidcJsonWebToken tToken
@@ -1297,17 +1297,41 @@ Class cOidcHandler is a cWebHttpHandler
             Procedure_Return
         End
         
+        // Limit the original grant to what the client and the user are still allowed to have
+        Send OnGetSupportedScopesByClient of hoOidcProvider tRefreshToken.sClientId (&asClientScopes)
+        Get OidcIntersectStringArray asOriginalScopes asClientScopes to asAllowedScopes
+        Send OnGetUserAuthorizedScopes of hoOidcProvider tRefreshToken.sUserId tRefreshToken.sClientId (&asUserScopes)
+        Get OidcIntersectStringArray asAllowedScopes asUserScopes to asAllowedScopes
+        
+        // Without offline_access the client may no longer refresh
+        Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asAllowedScopes)) to iSearchIndex
+        If (iSearchIndex = -1) Begin
+            Send SendErrorJson C_OIDC_ERR_INVALID_GRANT C_OIDC_ERR_DESC_INVALID_GRANT True
+            Procedure_Return
+        End
+        
         // check for scope parameter
         Get RequestParameter C_OIDC_PARAM_SCOPE (&bExists) to sReqScopes
         
-        // If it exists we need to check it's only a subset of the original requested scope
+        // If it exists only that subset is used for this access and ID token
         If (bExists) Begin
             Move (StrSplitToArray(sReqScopes, C_OIDC_CHARACTER_SPACE)) to asReqScopes
-            Get OidcIntersectStringArray asReqScopes asOriginalScopes to asScopes
+            Get OidcIntersectStringArray asReqScopes asAllowedScopes to asScopes
         End
         Else Begin
-            Move asOriginalScopes to asScopes
+            Move asAllowedScopes to asScopes
         End
+        
+        If (SizeOfArray(asScopes) = 0) Begin
+            Send SendErrorJson C_OIDC_ERR_INVALID_SCOPE C_OIDC_ERR_DESC_INVALID_SCOPE True
+            Procedure_Return
+        End
+        
+        // The new refresh token keeps the originally granted scope (RFC 6749 section 6)
+        Move tToken.sScope to tRefreshToken.sScope
+        // Used for the scope member of the token response and for request logging
+        Set psOriginalScope to tToken.sScope
+        Set pasScopes       to asScopes
 
         Get GenerateTokensRefreshCode of hoOidcProvider tRefreshToken asScopes            ;
                                                         (&sIdToken) (&sAccessToken)       ;
