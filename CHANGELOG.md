@@ -23,6 +23,7 @@ Current Version: 1.1.3
 - **Security:** fixed the code exchange issuing the full scope of the authorization code when none of its scopes were still allowed. It now returns `invalid_scope`.
 - The code exchange also checks the client's scopes, and the refresh token keeps the scope of the authorization code (without `offline_access` when that is no longer allowed).
 - Fixed the `IMPLICIT` consent audit entry recording the requested scopes instead of the granted ones. Entries written by earlier versions can list scopes that were never granted.
+- Fixed `/userinfo` failing with "attempt to run uncompiled expression" on the `openid` scope check.
 - Fixed `cOidcSessionManager` not being able to log a user in: the session key was not stored on a first visit, `cOidcProviderStandard` did not return the password hash, and a user without an email address got an empty login name.
 - Fixed `cOidcSessionManager.UserLogin` sending `OnValidateToken` to itself, which raised an error and skipped `OnUserAuthentication`.
 - Fixed `cOidcSessionManager` not revoking the token family when a used or revoked refresh token is presented.

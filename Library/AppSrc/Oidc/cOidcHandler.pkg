@@ -1782,7 +1782,7 @@ Class cOidcHandler is a cWebHttpHandler
         Move tToken.sScope      to sScopes
         
         // Check if scopes include "openid", if not it is invalid
-        If (not(OidcSpaceSeparatedStringContains(sScopes, C_OIDC_SCOPE_OPENID))) Begin
+        If (not(OidcSpaceSeparatedStringContains(Self, sScopes, C_OIDC_SCOPE_OPENID))) Begin
             Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNAUTHORIZED C_OIDC_RESPONSE_REASON_UNAUTHORIZED
             Move (SFormat(C_OIDC_HTTP_HEADER_VALUE_WWW_AUTH_BEARER, C_OIDC_ERR_DESC_INSUFFICIENT_SCOPE)) to sHeaderValue
             Send AddHttpResponseHeader C_OIDC_HTTP_HEADER_WWW_AUTHENTICATE sHeaderValue
