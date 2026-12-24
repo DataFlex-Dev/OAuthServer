@@ -796,7 +796,7 @@ Class cOidcHandler is a cWebHttpHandler
         String sVerb sScope sResponseType sClientId sRedirectUri sCodeChallenge sCodeChallengeMethod sMaxAge sRequest
         String sNonce sResponseMode sPrompt sUserId sAuthCode
         tOidcClient tClient
-        String[] asScopes asAllowedScopes asPromptTypes
+        String[] asScopes asAllowedScopes asUserScopes asPromptTypes
         tOidcUserInfo tUserInfo
         Pointer pDecoded
         Integer iLength iMaxAge
@@ -953,9 +953,10 @@ Class cOidcHandler is a cWebHttpHandler
         
         If (bUserLoggedIn) Begin
             // Get scopes the user is authorized for
-            Send OnGetUserAuthorizedScopes of hoOidcProvider sUserId sClientId (&asAllowedScopes)
+            // A separate array: the event appends, so reusing asAllowedScopes would keep every client scope
+            Send OnGetUserAuthorizedScopes of hoOidcProvider sUserId sClientId (&asUserScopes)
             
-            Get OidcIntersectStringArray asScopes asAllowedScopes to asScopes
+            Get OidcIntersectStringArray asScopes asUserScopes to asScopes
             Set pasScopes to asScopes
             
             If (SizeOfArray(asScopes) = 0) Begin
@@ -1122,8 +1123,8 @@ Class cOidcHandler is a cWebHttpHandler
         tOidcClient tClient
         tOidcAuthorizationCodeInfo tCode
         tOidcUserInfo tUserInfo
-        String[] asOriginalScopes asAuthorizedScopes asRequestedScopes asAllowedScopes
-        Integer iRetVal
+        String[] asOriginalScopes asClientScopes asAuthorizedScopes asCurrentScopes asRequestedScopes asAllowedScopes
+        Integer iRetVal iSearchIndex
         String sIdToken sAccessToken sRefreshToken
         UBigInt ubiExpiresAt
         
@@ -1196,20 +1197,40 @@ Class cOidcHandler is a cWebHttpHandler
         End
         
         // Legit authorization code + pkce (if present/needed)
+        // Limit the grant to what the client and the user are still allowed to have
+        Send OnGetSupportedScopesByClient of hoOidcProvider tCode.sClientId (&asClientScopes)
+        Get OidcIntersectStringArray asOriginalScopes asClientScopes to asCurrentScopes
+        Send OnGetUserAuthorizedScopes of hoOidcProvider tCode.sUserId tCode.sClientId (&asAuthorizedScopes)
+        Get OidcIntersectStringArray asCurrentScopes asAuthorizedScopes to asCurrentScopes
+        
         // Get the scopes parameter
         Get RequestParameter C_OIDC_PARAM_SCOPE (&bExists) to sRequestedScope
         If (bExists) Begin
             Move (StrSplitToArray(sRequestedScope, C_OIDC_CHARACTER_SPACE)) to asRequestedScopes
-            Get OidcIntersectStringArray asRequestedScopes asOriginalScopes to asRequestedScopes
+            Get OidcIntersectStringArray asRequestedScopes asCurrentScopes to asAllowedScopes
         End
         Else Begin
-            Move asOriginalScopes to asRequestedScopes
+            Move asCurrentScopes to asAllowedScopes
         End
         
-        Send OnGetUserAuthorizedScopes of hoOidcProvider tCode.sUserId tCode.sClientId (&asAuthorizedScopes)
-        Get OidcIntersectStringArray asRequestedScopes asAuthorizedScopes to asAllowedScopes
+        // An empty scope must not reach GenerateTokensAuthCode, which would fall back to the full grant
+        If (SizeOfArray(asAllowedScopes) = 0) Begin
+            Send OnConsumeAuthCode of hoOidcProvider sAuthCode
+            Send SendErrorJson C_OIDC_ERR_INVALID_SCOPE C_OIDC_ERR_DESC_INVALID_SCOPE True
+            Procedure_Return
+        End
+        
         Set pasScopes to asAllowedScopes
         Move (StrJoinFromArray(asAllowedScopes, C_OIDC_CHARACTER_SPACE)) to sScope
+        
+        // The refresh token keeps the scope of the code, except offline_access when that is no longer allowed
+        If (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asCurrentScopes) = -1) Begin
+            Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asOriginalScopes)) to iSearchIndex
+            If (iSearchIndex <> -1) Begin
+                Move (RemoveFromArray(asOriginalScopes, iSearchIndex)) to asOriginalScopes
+                Move (StrJoinFromArray(asOriginalScopes, C_OIDC_CHARACTER_SPACE)) to tCode.sScope
+            End
+        End
         
         Get GenerateTokensAuthCode of hoOidcProvider tCode (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) sScope to iRetVal
         

@@ -217,7 +217,7 @@ Object oOidcConsent is a cWebView
         String sScopes sCss sRedirectUrl sState sResponseMode
         Handle hoOidcProvider
         tOidcUserInfo tUserInfo
-        String[] asScopes asConsentedScopes asUnconsentedScopes asAllowedScopes
+        String[] asScopes asConsentedScopes asUnconsentedScopes asAllowedScopes asUserScopes
         Boolean bOk bIsHexColor bLeadingHashtag bRootExists
                 
         Move (Character(13)+Character(10)) to sCRLF
@@ -279,8 +279,8 @@ Object oOidcConsent is a cWebView
             Get OidcIntersectStringArray asScopes asAllowedScopes to asScopes
 
             // Intersect with user allowed scopes
-            Send OnGetUserAuthorizedScopes of hoOidcProvider sUserId sClientId (&asAllowedScopes)
-            Get OidcIntersectStringArray asScopes asAllowedScopes to asScopes
+            Send OnGetUserAuthorizedScopes of hoOidcProvider sUserId sClientId (&asUserScopes)
+            Get OidcIntersectStringArray asScopes asUserScopes to asScopes
 
             WebSet pasScopes to asScopes
             WebSet psClientId to sClientId

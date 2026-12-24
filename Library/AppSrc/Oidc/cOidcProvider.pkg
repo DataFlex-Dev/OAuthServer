@@ -646,7 +646,7 @@ Class cOidcProvider is a cWebComponent
  
         Send OnConsumeAuthCode tCode.sAuthCode    
         
-        Get GenerateTokens tCode.sUserId tCode.sClientId asFinalScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) asFinalScopes "" tCode.sNonce to iRetVal
+        Get GenerateTokens tCode.sUserId tCode.sClientId asFinalScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) asAllowedScopes "" tCode.sNonce to iRetVal
         Function_Return iRetVal
     End_Function
     

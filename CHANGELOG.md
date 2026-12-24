@@ -19,6 +19,15 @@ Current Version: 1.1.3
 - Fixed rotated refresh tokens starting a new token family, so reuse of an old refresh token did not revoke the newer ones. Tokens rotated before this version keep their separate families.
 - Fixed `cOidcSessionManager.UserLogin` passing one argument too many to `GenerateTokens`, so the session key claim and the token lifetime overrides (including the session timeout without "remember me") were not applied as intended.
 - Fixed the refresh token lifetime override being applied based on the ID token lifetime.
+- **Security:** fixed the authorization endpoint not removing scopes the user is not authorized for. Such scopes ended up in the authorization code and in the issued grant.
+- **Security:** fixed the code exchange issuing the full scope of the authorization code when none of its scopes were still allowed. It now returns `invalid_scope`.
+- The code exchange also checks the client's scopes, and the refresh token keeps the scope of the authorization code (without `offline_access` when that is no longer allowed).
+
+### Action needed when upgrading
+- **Roles:** users now only get scopes granted by their roles or a default role, including `openid` and `offline_access`. Before upgrading, check that no client relied on a scope that no role grants.
+- **Consent view:** the consent view lives in your application, so updating the library does not fix it. If yours is based on the demo's `OidcConsent.wo`, pass a new, empty array to `OnGetUserAuthorizedScopes`. The event appends to the array, so reusing the client's scope array removes nothing.
+- **Stored consent:** consent saved by earlier versions can contain scopes the user was not authorized for, and would be accepted without asking if the user gets them later. Clear the stored user consent so users are asked again.
+- **Existing tokens:** refresh tokens issued by earlier versions can contain such scopes too. They are only returned once the user is authorized for them; revoke those tokens if that requires new consent.
 
 
 ## 1.1.2
