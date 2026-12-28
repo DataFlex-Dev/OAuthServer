@@ -935,18 +935,13 @@ Class cOidcHandler is a cWebHttpHandler
         Get RequestParameter C_OIDC_PARAM_CODE_CHALLENGE_METHOD (&bCodeChallengeMethodExists) to sCodeChallengeMethod
         
         // RFC 7636 section 4.3: the method defaults to "plain"
-        If (bCodeChallengeExists and not(bCodeChallengeMethodExists) and tClient.sClientType <> C_OIDC_CLIENT_TYPE_PUBLIC) ;
+        If (bCodeChallengeExists and not(bCodeChallengeMethodExists)) ;
             Move C_OIDC_CODE_CHALLENGE_PLAIN to sCodeChallengeMethod
         
-        // Now we check for code_challenge and code_challenge_method if the client is public (optional for confidential clients)
+        // Public clients must send a code_challenge (optional for confidential clients)
         If (tClient.sClientType = C_OIDC_CLIENT_TYPE_PUBLIC) Begin
             If (not(bCodeChallengeExists)) Begin
                 Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE
-                Procedure_Return
-            End
-
-            If (not(bCodeChallengeMethodExists)) Begin
-                Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE_METHOD
                 Procedure_Return
             End
         End
