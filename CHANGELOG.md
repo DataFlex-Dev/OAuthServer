@@ -1,12 +1,25 @@
 # Changelog
 
 ## Table of Contents
+- [1.2.0](#120)
 - [1.1.3](#113)
 - [1.1.2](#112)
 - [1.1.0](#110)
 
 With every version, there are some improvements, the improvements are listed below per version number.
-Current Version: 1.1.3
+Current Version: 1.2.0
+
+
+## 1.2.0
+- Added revoking consent: `cOidcProviderStandard.RevokeUserConsent` removes the consent and stops its tokens and unused authorization codes. The demo has a "Connected apps" view.
+- **Security:** fixed `/userinfo` and introspection accepting revoked tokens, and `/userinfo` accepting a refresh token as access token.
+- **Security:** the refresh token grant now requires the user to still consent to the granted scopes, and `/userinfo` and introspection require it for access tokens issued without a refresh token.
+
+### Action needed when upgrading
+- **Consent is now enforced:** deleting a user's consent stops their refresh tokens. This includes consent cleared as part of the 1.1.3 upgrade. Tokens issued by your own code without saved consent can no longer be refreshed.
+- **Custom providers, consent:** `OnGetConsentedScopesByClientId` must return the scopes based on its parameters only. The token and `/userinfo` requests have no logged-in web session.
+- **Custom providers, token records:** `OnGetRefreshTokenInfo` and `OnGetRefreshTokenInfoByAccessJti` must fill `sJTI` when they find a record, otherwise its revoked flag is ignored.
+- **Custom providers, revoking:** remove the consent, flag the user's refresh tokens for that client as revoked and invalidate their unused authorization codes.
 
 
 ## 1.1.3

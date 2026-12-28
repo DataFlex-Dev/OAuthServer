@@ -19,6 +19,45 @@ Use cOidcRoleDataDictionary.dd
 Use cOidcRoleScopesDataDictionary.dd
 Use cWebAppUserDataDictionary.dd
 
+// The refresh tokens of one user for one client
+Class cOidcGrantRefreshTokenDataDictionary is a cOidcRevokedRefreshTokenDataDictionary
+    Procedure Construct_Object
+        Property String psGrantUserId ""
+        Property String psGrantClientId ""
+        Forward Send Construct_Object
+    End_Procedure
+    
+    Procedure OnConstrain
+        String sUserId sClientId
+        
+        Forward Send OnConstrain
+        Get psGrantUserId to sUserId
+        Get psGrantClientId to sClientId
+        Constrain OidcRevokedRefreshToken.SUB eq sUserId
+        Constrain OidcRevokedRefreshToken.Client_id eq sClientId
+    End_Procedure
+End_Class
+
+// The unused authorization codes of one user for one client
+Class cOidcGrantAuthCodeDataDictionary is a cOidcAuthorizationCodeDataDictionary
+    Procedure Construct_Object
+        Property String psGrantUserId ""
+        Property String psGrantClientId ""
+        Forward Send Construct_Object
+    End_Procedure
+    
+    Procedure OnConstrain
+        String sUserId sClientId
+        
+        Forward Send OnConstrain
+        Get psGrantUserId to sUserId
+        Get psGrantClientId to sClientId
+        Constrain OidcAuthorizationCode.UserID eq sUserId
+        Constrain OidcAuthorizationCode.Client_id eq sClientId
+        Constrain OidcAuthorizationCode.Valid eq 1
+    End_Procedure
+End_Class
+
 // The standard implementation of the Oidc Provider.
 // It will expect certain tables to exist in your database.
 // Feel free to create a custom class extending this class.
@@ -33,6 +72,8 @@ Class cOidcProviderStandard is a cOidcProvider
         Property Handle phoCallbackUrl_DD       0 // Handle to the cOidcCallbackURLDataDictionary
         Property Handle phoClientScope_DD       0 // Handle to the cOidcClientScopesDataDictionary
         Property Handle phoRevokedRT_DD         0 // Handle to the cOidcRevokedRefreshTokenDataDictionary
+        Property Handle phoGrantRT_DD           0 // Handle to the cOidcGrantRefreshTokenDataDictionary
+        Property Handle phoGrantAuthCode_DD     0 // Handle to the cOidcGrantAuthCodeDataDictionary
         Property Handle phoUserConsent_DD       0 // Handle to the cOidcUserConsentDataDictionary
         Property Handle phoUserConsentAudit_DD  0 // Handle to the cOidcUserConsentAuditDataDictionary
         Property Handle phoRequestAudit_DD      0 // Handle to the cOidcRequestAuditDataDictionary
@@ -67,6 +108,14 @@ Class cOidcProviderStandard is a cOidcProvider
         Get CreateNamed (RefClass(cOidcRevokedRefreshTokenDataDictionary)) 'oOidcRevokedRefreshToken_DD' to hoObj
         Set DDO_Server              of hoObj to hoClientObj
         Set phoRevokedRT_DD         to hoObj
+        
+        Get CreateNamed (RefClass(cOidcGrantRefreshTokenDataDictionary)) 'oOidcGrantRefreshToken_DD' to hoObj
+        Set DDO_Server              of hoObj to hoClientObj
+        Set phoGrantRT_DD           to hoObj
+        
+        Get CreateNamed (RefClass(cOidcGrantAuthCodeDataDictionary)) 'oOidcGrantAuthCode_DD' to hoObj
+        Set DDO_Server              of hoObj to hoClientObj
+        Set phoGrantAuthCode_DD     to hoObj
         
         Get CreateNamed (RefClass(cOidcUserConsentDataDictionary)) 'oOidcUserConsent_DD' to hoObj
         Set phoUserConsent_DD       to hoObj
@@ -248,6 +297,72 @@ Class cOidcProviderStandard is a cOidcProvider
         Set Field_Changed_Value of hoUserConsent_DD Field OidcUserConsent.GrantedAt to (CurrentDateTime())
         
         Send SaveData hoUserConsent_DD "OnSetConsentedScopesByClientId"
+    End_Procedure
+    
+    // Withdraws the consent a user gave a client: its refresh tokens and unused authorization codes stop working.
+    // Never pass a user id that came from the browser.
+    Procedure RevokeUserConsent String sUserId String sClientId
+        Handle hoUserConsent_DD hoRefresh_DD hoAuthCode_DD
+        tOidcConsentAudit tConsent
+        
+        If (sUserId = "" or sClientId = "") ;
+            Procedure_Return
+        
+        Get phoUserConsent_DD   to hoUserConsent_DD
+        Get phoGrantRT_DD       to hoRefresh_DD
+        Get phoGrantAuthCode_DD to hoAuthCode_DD
+        If (hoUserConsent_DD = 0 or hoRefresh_DD = 0 or hoAuthCode_DD = 0) Begin
+            Send MissingHandleError "phoUserConsent_DD phoGrantRT_DD phoGrantAuthCode_DD" "RevokeUserConsent"
+            Procedure_Return
+        End
+        
+        Send Clear of hoUserConsent_DD
+        Move sClientId  to OidcUserConsent.ClientId
+        Move sUserId    to OidcUserConsent.SubId
+        Send Find of hoUserConsent_DD EQ 1
+        If (not(Found)) ;
+            Procedure_Return
+        
+        Move OidcUserConsent.Scopes to tConsent.sScopes
+        
+        // Consent goes first: without it no refresh succeeds, also not one running at this moment
+        Move False to Err
+        Send Request_Delete of hoUserConsent_DD
+        If (Err) Begin
+            Send SaveError hoUserConsent_DD "RevokeUserConsent"
+            Procedure_Return
+        End
+        
+        Set psGrantUserId   of hoRefresh_DD to sUserId
+        Set psGrantClientId of hoRefresh_DD to sClientId
+        Send Rebuild_Constraints of hoRefresh_DD
+        Send Clear of hoRefresh_DD
+        Send Find of hoRefresh_DD FIRST_RECORD 1
+        While (Found)
+            If (OidcRevokedRefreshToken.Revoked = 0) Begin
+                Set Field_Changed_Value of hoRefresh_DD Field OidcRevokedRefreshToken.Revoked to 1
+                Send SaveData hoRefresh_DD "RevokeUserConsent"
+            End
+            Send Find of hoRefresh_DD NEXT_RECORD 1
+        Loop
+        
+        Set psGrantUserId   of hoAuthCode_DD to sUserId
+        Set psGrantClientId of hoAuthCode_DD to sClientId
+        Send Rebuild_Constraints of hoAuthCode_DD
+        Send Clear of hoAuthCode_DD
+        Send Find of hoAuthCode_DD FIRST_RECORD 1
+        While (Found)
+            Set Field_Changed_Value of hoAuthCode_DD Field OidcAuthorizationCode.Valid to 0
+            Send SaveData hoAuthCode_DD "RevokeUserConsent"
+            Send Find of hoAuthCode_DD NEXT_RECORD 1
+        Loop
+        
+        Move sClientId                      to tConsent.sClientId
+        Move sUserId                        to tConsent.sSubId
+        Move C_OIDC_CONSENT_ACTION_REVOKE   to tConsent.sAction
+        Move (CurrentDateTime())            to tConsent.dtPerformedAt
+        Move sUserId                        to tConsent.sPerformedBy
+        Send OnSaveConsentAudit tConsent
     End_Procedure
     
     Procedure OnSaveConsentAudit tOidcConsentAudit tConsent
