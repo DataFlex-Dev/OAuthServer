@@ -729,10 +729,20 @@ Class cOidcHandler is a cWebHttpHandler
     Procedure OnHttpPost String sPath String sContentType String sAcceptType DWord iSize
         String sErrorDescription
         Boolean bOk bHasDuplicates
-        String sData
+        String sData sMediaType
+        Integer iParameterPos
         tNameValuePair[] atParams
         
-        If (SizeOfString(sContentType) > 0 and sContentType <> C_OIDC_CONTENT_TYPE_APPLICATION_X_WWW_FORM_URL_ENCODED) Begin
+        // Compare only the media type: parameters such as ";charset=UTF-8" are allowed
+        Move sContentType to sMediaType
+        Move (Pos(";", sContentType)) to iParameterPos
+        
+        If (iParameterPos > 0) ;
+            Move (Left(sContentType, iParameterPos - 1)) to sMediaType
+        
+        Move (Lowercase(Trim(sMediaType))) to sMediaType
+        
+        If (SizeOfString(sContentType) > 0 and sMediaType <> C_OIDC_CONTENT_TYPE_APPLICATION_X_WWW_FORM_URL_ENCODED) Begin
             Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNSUPPORTED_MEDIA_TYPE C_OIDC_RESPONSE_REASON_UNSUPPORTED_MEDIA_TYPE
             If (SizeOfString(sContentType) = 0) Begin
                 Move C_OIDC_ERR_DESC_UNKNOWN_CONTENT_TYPE to sErrorDescription
@@ -792,11 +802,11 @@ Class cOidcHandler is a cWebHttpHandler
     Procedure HandleAuthorizationEndpoint
         Handle hoOidcProvider
         Boolean bHasDuplicateParams bExists bValidRedirect bOk bPromptNone bUserLoggedIn
-        Boolean bLoginRequired bConsentRequired bSelectAccountRequired bCodeChallengeExists bCodeChallengeMethodExists bMaxAgeExpired
+        Boolean bLoginRequired bConsentRequired bCodeChallengeExists bCodeChallengeMethodExists bMaxAgeExpired
         String sVerb sScope sResponseType sClientId sRedirectUri sCodeChallenge sCodeChallengeMethod sMaxAge sRequest
         String sNonce sResponseMode sPrompt sUserId sAuthCode
         tOidcClient tClient
-        String[] asScopes asAllowedScopes asPromptTypes
+        String[] asScopes asAllowedScopes asUserScopes asPromptTypes
         tOidcUserInfo tUserInfo
         Pointer pDecoded
         Integer iLength iMaxAge
@@ -924,23 +934,22 @@ Class cOidcHandler is a cWebHttpHandler
         Get RequestParameter C_OIDC_PARAM_CODE_CHALLENGE (&bCodeChallengeExists) to sCodeChallenge
         Get RequestParameter C_OIDC_PARAM_CODE_CHALLENGE_METHOD (&bCodeChallengeMethodExists) to sCodeChallengeMethod
         
-        // Now we check for code_challenge and code_challenge_method if the client is public (optional for confidential clients)
+        // RFC 7636 section 4.3: the method defaults to "plain"
+        If (bCodeChallengeExists and not(bCodeChallengeMethodExists)) ;
+            Move C_OIDC_CODE_CHALLENGE_PLAIN to sCodeChallengeMethod
+        
+        // Public clients must send a code_challenge (optional for confidential clients)
         If (tClient.sClientType = C_OIDC_CLIENT_TYPE_PUBLIC) Begin
             If (not(bCodeChallengeExists)) Begin
                 Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE
                 Procedure_Return
             End
-
-            If (not(bCodeChallengeMethodExists)) Begin
-                Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE_METHOD
-                Procedure_Return
-            End
-            
-            // Validate code_challenge_method
-            If (sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_PLAIN and sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_S256) Begin
-                Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_CODE_CHALLENGE_METHOD
-                Procedure_Return
-            End
+        End
+        
+        // Validate code_challenge_method
+        If (bCodeChallengeExists and sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_PLAIN and sCodeChallengeMethod <> C_OIDC_CODE_CHALLENGE_S256) Begin
+            Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_CODE_CHALLENGE_METHOD
+            Procedure_Return
         End
         
         // Check for nonce param (OIDC id token)
@@ -953,9 +962,10 @@ Class cOidcHandler is a cWebHttpHandler
         
         If (bUserLoggedIn) Begin
             // Get scopes the user is authorized for
-            Send OnGetUserAuthorizedScopes of hoOidcProvider sUserId sClientId (&asAllowedScopes)
+            // A separate array: the event appends, so reusing asAllowedScopes would keep every client scope
+            Send OnGetUserAuthorizedScopes of hoOidcProvider sUserId sClientId (&asUserScopes)
             
-            Get OidcIntersectStringArray asScopes asAllowedScopes to asScopes
+            Get OidcIntersectStringArray asScopes asUserScopes to asScopes
             Set pasScopes to asScopes
             
             If (SizeOfArray(asScopes) = 0) Begin
@@ -990,67 +1000,40 @@ Class cOidcHandler is a cWebHttpHandler
             End
         End
         
-        // Check prompt type
+        // Check prompt type, sPrompt stays empty when the parameter is absent
         Get RequestParameter C_OIDC_PARAM_PROMPT (&bExists) to sPrompt
-        If (bExists) Begin
-            Move (Trim(sPrompt)) to sPrompt
-            Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_NONE to bPromptNone
-            
-            // If this parameter contains none with any other value, an error is returned.
-            If (bPromptNone and Pos(C_OIDC_CHARACTER_SPACE, sPrompt)) Begin
-                Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_REQUEST
+        Move (Trim(sPrompt)) to sPrompt
+        Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_NONE to bPromptNone
+        
+        // If this parameter contains none with any other value, an error is returned.
+        If (bPromptNone and Pos(C_OIDC_CHARACTER_SPACE, sPrompt)) Begin
+            Send ErrorRedirect C_OIDC_ERR_INVALID_REQUEST C_OIDC_ERR_DESC_INVALID_REQUEST
+            Procedure_Return
+        End
+        
+        If (bPromptNone) Begin
+            // Check is logged in, not logged in = error
+            If (not(bUserLoggedIn)) Begin
+                Send ErrorRedirect C_OIDC_ERR_LOGIN_REQUIRED C_OIDC_ERR_DESC_LOGIN_REQUIRED
                 Procedure_Return
             End
             
-            If (bPromptNone) Begin
-                // Check is logged in, not logged in = error
-                If (not(bUserLoggedIn)) Begin
-                    Send ErrorRedirect C_OIDC_ERR_LOGIN_REQUIRED C_OIDC_ERR_DESC_LOGIN_REQUIRED
-                    Procedure_Return
-                End
-            
-                // Check consent, no consent = error
-                Get ValidateConsent of hoOidcProvider tClient asScopes to bOk
-                If (not(bOk)) Begin
-                    Send ErrorRedirect C_OIDC_ERR_CONSENT_REQUIRED C_OIDC_ERR_DESC_CONSENT_REQUIRED
-                    Procedure_Return
-                End
-            
-                // Take current session account as selected account
-            End
-            Else Begin
-                // If prompt contains Login we force a login or when max age is expired
-                Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_LOGIN          to bLoginRequired
-                Move (bLoginRequired or bMaxAgeExpired)                                   to bLoginRequired
-                Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_CONSENT        to bConsentRequired
-                Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_SELECT_ACCOUNT to bSelectAccountRequired
-            End
-            
-            If (bLoginRequired) Begin
-                Send LoginRedirect
+            // Check consent, no consent = error
+            Get ValidateConsent of hoOidcProvider tClient asScopes to bOk
+            If (not(bOk)) Begin
+                Send ErrorRedirect C_OIDC_ERR_CONSENT_REQUIRED C_OIDC_ERR_DESC_CONSENT_REQUIRED
                 Procedure_Return
             End
             
-            If (bConsentRequired) Begin
-                // Always ask for consent
-                If (not(bUserLoggedIn) or bMaxAgeExpired) Begin
-                    Send LoginRedirect
-                    Procedure_Return
-                End
-
-                Send ConsentRedirect
-                Procedure_Return
-            End
-            
-            If (bSelectAccountRequired) Begin
-                // ToDo: determine what we do here :D
-            End
+            // Take current session account as selected account
         End
         Else Begin
-            // Default flow: 1) Check existing authentication (show login page if not authenticated)
-            //               2) Check for consent (existing in backend or show consent screen) 
-            //               3) Check for account selection (for no prompt the server can select the current session account by default)
-            If (not(bUserLoggedIn) or bMaxAgeExpired) Begin
+            // Every other prompt value, including unknown ones, needs authentication and consent.
+            // "select_account" uses the current session account.
+            Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_LOGIN   to bLoginRequired
+            Get OidcSpaceSeparatedStringContains sPrompt C_OIDC_PROMPT_CONSENT to bConsentRequired
+            
+            If (bLoginRequired or not(bUserLoggedIn) or bMaxAgeExpired) Begin
                 Send LoginRedirect
                 Procedure_Return
             End
@@ -1058,7 +1041,7 @@ Class cOidcHandler is a cWebHttpHandler
             // Check for consent
             Get ValidateConsent of hoOidcProvider tClient asScopes to bOk
             
-            If (not(bOk)) Begin
+            If (bConsentRequired or not(bOk)) Begin
                 Send ConsentRedirect
                 Procedure_Return
             End
@@ -1067,7 +1050,7 @@ Class cOidcHandler is a cWebHttpHandler
             Move sClientId                      to tConsent.sClientId
             Move sUserId                        to tConsent.sSubId
             Move C_OIDC_CONSENT_ACTION_IMPLICIT to tConsent.sAction
-            Move sScope                         to tConsent.sScopes
+            Move (StrJoinFromArray(asScopes, C_OIDC_CHARACTER_SPACE)) to tConsent.sScopes
             Move (CurrentDateTime())            to tConsent.dtPerformedAt
             Move sUserId                        to tConsent.sPerformedBy
             
@@ -1122,8 +1105,8 @@ Class cOidcHandler is a cWebHttpHandler
         tOidcClient tClient
         tOidcAuthorizationCodeInfo tCode
         tOidcUserInfo tUserInfo
-        String[] asOriginalScopes asAuthorizedScopes asRequestedScopes asAllowedScopes
-        Integer iRetVal
+        String[] asOriginalScopes asClientScopes asAuthorizedScopes asCurrentScopes asRequestedScopes asAllowedScopes
+        Integer iRetVal iSearchIndex
         String sIdToken sAccessToken sRefreshToken
         UBigInt ubiExpiresAt
         
@@ -1183,7 +1166,8 @@ Class cOidcHandler is a cWebHttpHandler
         Set psOriginalScope to tCode.sScope
         Set pbScopeChanged  to tCode.bScopeChanged
         
-        If (bValidatePkce) Begin
+        // A stored code_challenge must always be verified, also for confidential clients (RFC 9700 section 2.1.1)
+        If (bValidatePkce or SizeOfString(tCode.sCodeChallenge) > 0) Begin
             Get RequestParameter C_OIDC_PARAM_CODE_VERIFIER (&bExists) to sCodeVerifier
             // Validate the code_verifier to be the same as tCode.sCodeChallenge by using the same tCode.sCodeChallengeMethod
             Get ValidatePkce sCodeVerifier tCode to bOk
@@ -1196,20 +1180,40 @@ Class cOidcHandler is a cWebHttpHandler
         End
         
         // Legit authorization code + pkce (if present/needed)
+        // Limit the grant to what the client and the user are still allowed to have
+        Send OnGetSupportedScopesByClient of hoOidcProvider tCode.sClientId (&asClientScopes)
+        Get OidcIntersectStringArray asOriginalScopes asClientScopes to asCurrentScopes
+        Send OnGetUserAuthorizedScopes of hoOidcProvider tCode.sUserId tCode.sClientId (&asAuthorizedScopes)
+        Get OidcIntersectStringArray asCurrentScopes asAuthorizedScopes to asCurrentScopes
+        
         // Get the scopes parameter
         Get RequestParameter C_OIDC_PARAM_SCOPE (&bExists) to sRequestedScope
         If (bExists) Begin
             Move (StrSplitToArray(sRequestedScope, C_OIDC_CHARACTER_SPACE)) to asRequestedScopes
-            Get OidcIntersectStringArray asRequestedScopes asOriginalScopes to asRequestedScopes
+            Get OidcIntersectStringArray asRequestedScopes asCurrentScopes to asAllowedScopes
         End
         Else Begin
-            Move asOriginalScopes to asRequestedScopes
+            Move asCurrentScopes to asAllowedScopes
         End
         
-        Send OnGetUserAuthorizedScopes of hoOidcProvider tCode.sUserId tCode.sClientId (&asAuthorizedScopes)
-        Get OidcIntersectStringArray asRequestedScopes asAuthorizedScopes to asAllowedScopes
+        // An empty scope must not reach GenerateTokensAuthCode, which would fall back to the full grant
+        If (SizeOfArray(asAllowedScopes) = 0) Begin
+            Send OnConsumeAuthCode of hoOidcProvider sAuthCode
+            Send SendErrorJson C_OIDC_ERR_INVALID_SCOPE C_OIDC_ERR_DESC_INVALID_SCOPE True
+            Procedure_Return
+        End
+        
         Set pasScopes to asAllowedScopes
         Move (StrJoinFromArray(asAllowedScopes, C_OIDC_CHARACTER_SPACE)) to sScope
+        
+        // The refresh token keeps the scope of the code, except offline_access when that is no longer allowed
+        If (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asCurrentScopes) = -1) Begin
+            Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asOriginalScopes)) to iSearchIndex
+            If (iSearchIndex <> -1) Begin
+                Move (RemoveFromArray(asOriginalScopes, iSearchIndex)) to asOriginalScopes
+                Move (StrJoinFromArray(asOriginalScopes, C_OIDC_CHARACTER_SPACE)) to tCode.sScope
+            End
+        End
         
         Get GenerateTokensAuthCode of hoOidcProvider tCode (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) sScope to iRetVal
         
@@ -1235,7 +1239,7 @@ Class cOidcHandler is a cWebHttpHandler
         tOidcClient tClient
         tOidcRefreshToken tRefreshToken
         tOidcUserInfo tUserInfo
-        String[] asOriginalScopes asReqScopes asScopes
+        String[] asOriginalScopes asReqScopes asScopes asClientScopes asUserScopes asAllowedScopes
         Integer iSearchIndex iRetVal
         UBigInt ubiExpiresAt
         tOidcJsonWebToken tToken
@@ -1297,17 +1301,41 @@ Class cOidcHandler is a cWebHttpHandler
             Procedure_Return
         End
         
+        // Limit the original grant to what the client and the user are still allowed to have
+        Send OnGetSupportedScopesByClient of hoOidcProvider tRefreshToken.sClientId (&asClientScopes)
+        Get OidcIntersectStringArray asOriginalScopes asClientScopes to asAllowedScopes
+        Send OnGetUserAuthorizedScopes of hoOidcProvider tRefreshToken.sUserId tRefreshToken.sClientId (&asUserScopes)
+        Get OidcIntersectStringArray asAllowedScopes asUserScopes to asAllowedScopes
+        
+        // Without offline_access the client may no longer refresh
+        Move (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asAllowedScopes)) to iSearchIndex
+        If (iSearchIndex = -1) Begin
+            Send SendErrorJson C_OIDC_ERR_INVALID_GRANT C_OIDC_ERR_DESC_INVALID_GRANT True
+            Procedure_Return
+        End
+        
         // check for scope parameter
         Get RequestParameter C_OIDC_PARAM_SCOPE (&bExists) to sReqScopes
         
-        // If it exists we need to check it's only a subset of the original requested scope
+        // If it exists only that subset is used for this access and ID token
         If (bExists) Begin
             Move (StrSplitToArray(sReqScopes, C_OIDC_CHARACTER_SPACE)) to asReqScopes
-            Get OidcIntersectStringArray asReqScopes asOriginalScopes to asScopes
+            Get OidcIntersectStringArray asReqScopes asAllowedScopes to asScopes
         End
         Else Begin
-            Move asOriginalScopes to asScopes
+            Move asAllowedScopes to asScopes
         End
+        
+        If (SizeOfArray(asScopes) = 0) Begin
+            Send SendErrorJson C_OIDC_ERR_INVALID_SCOPE C_OIDC_ERR_DESC_INVALID_SCOPE True
+            Procedure_Return
+        End
+        
+        // The new refresh token keeps the originally granted scope (RFC 6749 section 6)
+        Move tToken.sScope to tRefreshToken.sScope
+        // Used for the scope member of the token response and for request logging
+        Set psOriginalScope to tToken.sScope
+        Set pasScopes       to asScopes
 
         Get GenerateTokensRefreshCode of hoOidcProvider tRefreshToken asScopes            ;
                                                         (&sIdToken) (&sAccessToken)       ;
@@ -1644,6 +1672,14 @@ Class cOidcHandler is a cWebHttpHandler
         If (tClient.sClientId <> sClientId) ;
             Move sClientId to tClient.sClientId // For logging purposes
         
+        // Unknown and disabled clients get the same answer
+        If (not(tClient.bEnabled)) Begin
+            Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNAUTHORIZED C_OIDC_RESPONSE_REASON_UNAUTHORIZED
+            Send AddHttpResponseHeader C_OIDC_HTTP_HEADER_WWW_AUTHENTICATE C_OIDC_HTTP_HEADER_VALUE_WWW_AUTH_BASIC
+            Send SendErrorJson C_OIDC_ERR_INVALID_CLIENT C_OIDC_ERR_DESC_INVALID_CLIENT False
+            Function_Return False
+        End
+        
         If (tClient.sClientType = C_OIDC_CLIENT_TYPE_PUBLIC) Begin
             // Public clients need to do PKCE
             If (bCodeVerifierRequired and not(bCodeVerifierExists)) Begin
@@ -1737,7 +1773,7 @@ Class cOidcHandler is a cWebHttpHandler
         Move tToken.sScope      to sScopes
         
         // Check if scopes include "openid", if not it is invalid
-        If (not(OidcSpaceSeparatedStringContains(sScopes, C_OIDC_SCOPE_OPENID))) Begin
+        If (not(OidcSpaceSeparatedStringContains(Self, sScopes, C_OIDC_SCOPE_OPENID))) Begin
             Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNAUTHORIZED C_OIDC_RESPONSE_REASON_UNAUTHORIZED
             Move (SFormat(C_OIDC_HTTP_HEADER_VALUE_WWW_AUTH_BEARER, C_OIDC_ERR_DESC_INSUFFICIENT_SCOPE)) to sHeaderValue
             Send AddHttpResponseHeader C_OIDC_HTTP_HEADER_WWW_AUTHENTICATE sHeaderValue

@@ -195,6 +195,12 @@ The normal authorization code flow is:
 
 The refresh flow is similar: the handler validates the refresh token, asks the provider for refresh token state, rotates the token family, and returns a new token set.
 
+Scopes are re-evaluated on every refresh:
+
+- The access and ID token get the originally granted scopes that the client and the user are still allowed to have, limited to the `scope` parameter when one is supplied.
+- The new refresh token keeps the originally granted scope, so a later refresh gets a scope back once it is allowed again. Scopes that were never granted require a new authorization request.
+- The refresh is rejected with `invalid_grant` when the client or the user is no longer allowed `offline_access`.
+
 ## Supported Endpoints
 
 Currently the library supports these endpoints:
@@ -225,7 +231,7 @@ Supported today:
 - `prompt=select_account` parsing exists, but there is no completed account-selection UX yet
 - `max_age`
 - default scopes when none are supplied
-- scope reduction to the intersection of requested, client-allowed, and user-authorized scopes
+- scope reduction to the intersection of requested, client-allowed, and user-authorized scopes, both at authorization and on every refresh
 
 Current limitations:
 

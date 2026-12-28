@@ -78,6 +78,11 @@ Class cOidcSessionManager is a cWebSessionManager
         
         // Clear session props
         Send UpdateSessionProperties True
+        
+        // The base class validates the session key and stores it in psSessionKey, which a first login needs
+        Forward Get ValidateSession sSessionKey to bOk
+        If (not(bOk)) ;
+            Function_Return False
     
         // Get provider        
         Get ProviderHandle to hoOidcProvider
@@ -239,13 +244,13 @@ Class cOidcSessionManager is a cWebSessionManager
                 Move C_OIDC_CUSTOM_CLAIM_SESSION_KEY    to tCustomClaims.atRefreshClaims[0].sName
                 Move sSessionKey                        to tCustomClaims.atRefreshClaims[0].sValue
                 
-                Get GenerateTokens of hoOidcProvider sUserId (psWebappClientId(Self)) asScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) sSessionKey "" "" tExpiries tCustomClaims to iRetVal
+                Get GenerateTokens of hoOidcProvider sUserId (psWebappClientId(Self)) asScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) asScopes sSessionKey "" tExpiries tCustomClaims to iRetVal
                 
                 If (iRetVal = C_OIDC_GENERATE_TOKENS_SUCCESS) Begin
                     Send SetAccessTokenCookie sAccessToken ubiExpiresAt
                     Send SetRefreshTokenCookie sRefreshToken
                     
-                    Send OnValidateToken sAccessToken (&bOk) (&tToken)
+                    Send OnValidateToken of hoOidcProvider sAccessToken (&bOk) (&tToken)
                     If (bOk) Begin // Should always be ok... just in case it is not
                         Send OnUserAuthentication of hoOidcProvider sUserId (StrSplitToArray(tToken.sScope, C_OIDC_CHARACTER_SPACE))
                     End
@@ -272,7 +277,7 @@ Class cOidcSessionManager is a cWebSessionManager
         tOidcUserInfo tUserInfo
         tOidcRefreshToken tRefreshTokenInfo
         tOidcCustomClaims tCustomClaims
-        String[] asScopes
+        String[] asScopes asUserScopes
         UBigInt ubiExpiresAt ubiExpiry
         Integer iRetVal
         tOidcExpiries tExpiries
@@ -289,8 +294,14 @@ Class cOidcSessionManager is a cWebSessionManager
             Function_Return False
         
         Send OnGetRefreshTokenInfo of hoOidcProvider tToken.sJTI (&tRefreshTokenInfo)
-        // Check revoked/used (or if the token is not found)
-        If (tRefreshTokenInfo.bRevoked or tRefreshTokenInfo.bUsed or tRefreshTokenInfo.sJTI <> tToken.sJTI) Begin
+        // Reuse of a used or revoked token revokes the whole family, as on the token endpoint
+        If (tRefreshTokenInfo.bRevoked or tRefreshTokenInfo.bUsed) Begin
+            Send OnTokenFamilyRevocation of hoOidcProvider tToken.sJTI
+            Function_Return False
+        End
+        
+        // Token not found
+        If (tRefreshTokenInfo.sJTI <> tToken.sJTI) Begin
             Function_Return False
         End
         
@@ -307,7 +318,19 @@ Class cOidcSessionManager is a cWebSessionManager
         Move tClient.iIDTokenLifetime           to tExpiries.iIDTokenLifetime
         Move (tToken.ubiExp - tToken.ubiIat)    to tExpiries.iRefreshTokenLifetime
         
+        // Limit this session's scopes to what the client and the user are still allowed to have
         Move (StrSplitToArray(tToken.sScope, C_OIDC_CHARACTER_SPACE)) to asScopes
+        Get OidcIntersectStringArray asScopes tClient.asAllowedScopes to asScopes
+        Send OnGetUserAuthorizedScopes of hoOidcProvider tRefreshTokenInfo.sUserId (psWebappClientId(Self)) (&asUserScopes)
+        Get OidcIntersectStringArray asScopes asUserScopes to asScopes
+        
+        // As during login, the webapp's own session always has offline_access
+        If (SearchArray(C_OIDC_SCOPE_OFFLINE_ACCESS, asScopes) = -1) Begin
+            Move C_OIDC_SCOPE_OFFLINE_ACCESS to asScopes[-1]
+        End
+        
+        // The new refresh token keeps the originally granted scope
+        Move tToken.sScope to tRefreshTokenInfo.sScope
         Get GenerateTokensRefreshCode of hoOidcProvider tRefreshTokenInfo asScopes (&sIdToken) (&sAccessToken) (&sRefreshToken) (&ubiExpiresAt) tExpiries tCustomClaims to iRetVal
         
         If (iRetVal = C_OIDC_GENERATE_TOKENS_SUCCESS) Begin
@@ -365,7 +388,12 @@ Class cOidcSessionManager is a cWebSessionManager
         Else Begin
             Get ptCurrentUser to tUserInfo
             
-            Set psLoginName to tUserInfo.sEmail
+            // Not every user source has an email address, psLoginName must not be empty for a logged in user
+            If (SizeOfString(tUserInfo.sEmail) > 0) ;
+                Set psLoginName to tUserInfo.sEmail
+            Else ;
+                Set psLoginName to tUserInfo.sPreferredUsername
+                
             Set psUsername to tUserInfo.sPreferredUsername
             
             Send OnSessionPropertiesSet

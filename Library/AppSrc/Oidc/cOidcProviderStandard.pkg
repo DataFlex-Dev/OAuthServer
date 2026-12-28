@@ -409,6 +409,7 @@ Class cOidcProviderStandard is a cOidcProvider
             Move (Trim(WebAppUser.FullName))  to tUserInfoObject.sFullName             // Fullname                            
             Move (Trim(WebAppUser.LoginName)) to tUserInfoObject.sPreferredUsername    // username
             Move (Trim(WebAppUser.LastLogin)) to tUserInfoObject.dtLastLogin           // Last time logged in
+            Move (Trim(WebAppUser.Password))  to tUserInfoObject.sHashedPassword       // Used by the cOidcSessionManager
             // WebAppUser is very basic so all the other fields can't be filled
             Move "" to tUserInfoObject.sGivenName                                       // first name                          
             Move "" to tUserInfoObject.sMiddleName                                      // middle name

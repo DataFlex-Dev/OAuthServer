@@ -45,7 +45,6 @@ Define C_OIDC_ERR_DESC_REQUEST_NOT_SUPPORTED            for "The Authorization S
 Define C_OIDC_ERR_DESC_REQUEST_URI_NOT_SUPPORTED        for "The Authorization Server does not support use of the request_uri parameter."
 Define C_OIDC_ERR_DESC_REGISTRATION_NOT_SUPPORTED       for "The Authorization Server does not support use of the registration parameter."
 Define C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE           for "Missing code_challenge parameter for a public client."
-Define C_OIDC_ERR_DESC_MISSING_CODE_CHALLENGE_METHOD    for "Missing code_challenge_method parameter for a public client."
 Define C_OIDC_ERR_DESC_INVALID_CODE_CHALLENGE_METHOD    for "Invalid code_challenge_method value provided. Supported methods are 'S256' or 'plain'."
 Define C_OIDC_ERR_DESC_MISSING_CODE_VERIFIER            for "Missing code_verifier parameter for a public client."
 Define C_OIDC_ERR_DESC_POST_VERB_NOT_SUPPORTED          for "The Authorization Server does not support the POST method for this endpoint. Use GET."

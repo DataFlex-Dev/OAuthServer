@@ -3,23 +3,21 @@
         "DataFlex-dev/JsonWebToken": {
             "ref": "1.0.0"
         },
-        "DataFlex-dev/OAuth Server Lib": {
-            "ref": "1.1.0"
+        "DataFlex-dev/OAuth Server Lib": {},
+        "DataFlex-dev/Security - Core": {
+            "ref": "1.0.1"
         },
-        "DataFlex-dev/Security (Libsodium)": {
-            "ref": "1.0.0"
-        },
-        "DataFlex-dev/Security (core)": {
-            "ref": "1.0.0"
+        "DataFlex-dev/Security - Libsodium": {
+            "ref": "1.0.1"
         },
         "DataFlex-dev/Web UI": {
-            "ref": "1.0.46"
+            "ref": "1.0.58"
         },
         "DataFlex-dev/Web UI Material Theme": {
-            "ref": "1.0.3"
+            "ref": "1.0.4"
         },
         "DataFlex-dev/Web UI Server": {
-            "ref": "1.0.46"
+            "ref": "1.0.58"
         }
     },
     "lockVersion": "1.0.0"
