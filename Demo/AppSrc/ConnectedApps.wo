@@ -1,0 +1,95 @@
+Use cWebView.pkg
+Use cWebPanel.pkg
+Use cWebList.pkg
+Use cWebColumn.pkg
+Use cWebColumnButton.pkg
+Use cOidcUserConsentDataDictionary.dd
+Use Oidc\Structs\tOidcClient.pkg
+
+// Lists the clients the signed in user gave consent to and lets the user revoke that consent.
+Object oConnectedApps is a cWebView
+    Set psCaption to "Connected apps"
+    Set piMaxWidth to 900
+    
+    Object oConsent_DD is a cOidcUserConsentDataDictionary
+        Procedure OnConstrain
+            String sUserId
+            
+            Forward Send OnConstrain
+            Get psLoginName of ghoWebSessionManager to sUserId
+            Constrain OidcUserConsent.SubId eq sUserId
+        End_Procedure
+    End_Object
+    
+    Object oMainPanel is a cWebPanel
+        Object oApps is a cWebList
+            Set pbDataAware to False
+            Set pbFillHeight to True
+            
+            Object oName is a cWebColumn
+                Set psCaption to "App"
+                Set piWidth to 30
+            End_Object
+            
+            Object oScopes is a cWebColumn
+                Set psCaption to "Access"
+                Set piWidth to 50
+            End_Object
+            
+            Object oRevoke is a cWebColumnButton
+                Set psCaption to ""
+                Set psButtonCaption to "Revoke"
+                Set piWidth to 20
+                
+                // Client of the revoke that waits for confirmation
+                { WebProperty=Server }
+                Property String psRevokeClientId
+                
+                Procedure RevokeCallback Integer eConfirmMode
+                    String sUserId sClientId
+                    
+                    If (eConfirmMode <> cmYes) ;
+                        Procedure_Return
+                    
+                    WebGet psRevokeClientId to sClientId
+                    Get psLoginName of ghoWebSessionManager to sUserId
+                    Send RevokeUserConsent of oOidcDefaultProvider sUserId sClientId
+                    Send GridRefresh of oApps
+                End_Procedure
+                WebPublishProcedure RevokeCallback
+                
+                Procedure OnClick String sButton String sRowId
+                    WebSet psRevokeClientId to sRowId
+                    Send ShowYesNo (Self) (RefProc(RevokeCallback)) "This app loses access to your account until you allow it again." "Revoke access?"
+                End_Procedure
+            End_Object
+            
+            Procedure OnManualLoadData tWebRow[] ByRef aTheRows String ByRef sCurrentRowID
+                tOidcClient tClient
+                tOidcClient tEmpty
+                Integer iRow
+                
+                Send Rebuild_Constraints of oConsent_DD
+                Send Clear of oConsent_DD
+                Send Find of oConsent_DD FIRST_RECORD 1
+                While (Found)
+                    Move tEmpty to tClient
+                    Send OnGetClientInfo of oOidcDefaultProvider OidcUserConsent.ClientId (&tClient)
+                    
+                    Move (SizeOfArray(aTheRows)) to iRow
+                    Move (Trim(OidcUserConsent.ClientId)) to aTheRows[iRow].sRowId
+                    Move tClient.sClientName            to aTheRows[iRow].aCells[0].sValue
+                    Move (Trim(OidcUserConsent.Scopes)) to aTheRows[iRow].aCells[1].sValue
+                    Move ""                             to aTheRows[iRow].aCells[2].sValue
+                    
+                    Send Find of oConsent_DD NEXT_RECORD 1
+                Loop
+            End_Procedure
+            
+            Procedure OnLoad
+                Forward Send OnLoad
+                Send GridRefresh
+            End_Procedure
+        End_Object
+    End_Object
+End_Object

@@ -1239,7 +1239,7 @@ Class cOidcHandler is a cWebHttpHandler
         tOidcClient tClient
         tOidcRefreshToken tRefreshToken
         tOidcUserInfo tUserInfo
-        String[] asOriginalScopes asReqScopes asScopes asClientScopes asUserScopes asAllowedScopes
+        String[] asOriginalScopes asReqScopes asScopes asClientScopes asUserScopes asAllowedScopes asConsentedScopes
         Integer iSearchIndex iRetVal
         UBigInt ubiExpiresAt
         tOidcJsonWebToken tToken
@@ -1297,6 +1297,14 @@ Class cOidcHandler is a cWebHttpHandler
             Send OnTokenFamilyRevocation of hoOidcProvider tToken.sJTI
             
             // Invalid grant
+            Send SendErrorJson C_OIDC_ERR_INVALID_GRANT C_OIDC_ERR_DESC_INVALID_GRANT True
+            Procedure_Return
+        End
+        
+        // A user can withdraw consent, also when the refresh token was not flagged as revoked
+        Send OnGetConsentedScopesByClientId of hoOidcProvider tRefreshToken.sUserId tRefreshToken.sClientId (&asConsentedScopes)
+        Get OidcValidateStringArray asOriginalScopes asConsentedScopes to bOk
+        If (not(bOk)) Begin
             Send SendErrorJson C_OIDC_ERR_INVALID_GRANT C_OIDC_ERR_DESC_INVALID_GRANT True
             Procedure_Return
         End
@@ -1574,7 +1582,7 @@ Class cOidcHandler is a cWebHttpHandler
         
         // A valid signature says nothing about revocation (RFC 7662 section 2.2)
         If (bOk) ;
-            Get IsTokenActive hoOidcProvider tToken.sJTI True to bOk
+            Get IsTokenActive hoOidcProvider tToken True to bOk
         
         Get Create (RefClass(cJsonObject)) to hoJson
         Send InitializeJsonType of hoJson jsonTypeObject
@@ -1766,7 +1774,7 @@ Class cOidcHandler is a cWebHttpHandler
         
         // Rejects revoked access tokens, and refresh tokens presented as access tokens
         If (bOk) ;
-            Get IsTokenActive hoOidcProvider tToken.sJTI False to bOk
+            Get IsTokenActive hoOidcProvider tToken False to bOk
         
         If (not(bOk)) Begin
             Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNAUTHORIZED C_OIDC_RESPONSE_REASON_UNAUTHORIZED
@@ -1794,19 +1802,31 @@ Class cOidcHandler is a cWebHttpHandler
     
     // Looks up whether an issued token may still be used. A refresh token is inactive once used or revoked,
     // an access token once the refresh token issued with it is revoked.
-    // Access tokens issued without a refresh token have no record and stay active until they expire.
-    Function IsTokenActive Handle hoOidcProvider String sJTI Boolean bAllowRefreshToken Returns Boolean
-        tOidcRefreshToken tRefreshToken tAccessToken
+    // An access token issued without a refresh token has no record: it stays active while the user still consents to its scopes.
+    Function IsTokenActive Handle hoOidcProvider tOidcJsonWebToken tToken Boolean bAllowRefreshToken Returns Boolean
+        tOidcRefreshToken tRefreshToken tPairedRefreshToken
+        String[] asScopes asConsentedScopes
+        Boolean bOk
         
-        If (sJTI = "") ;
+        If (tToken.sJTI <> "") Begin
+            Send OnGetRefreshTokenInfo of hoOidcProvider tToken.sJTI (&tRefreshToken)
+            If (tRefreshToken.sJTI = tToken.sJTI) ;
+                Function_Return (bAllowRefreshToken and not(tRefreshToken.bUsed or tRefreshToken.bRevoked))
+            
+            Send OnGetRefreshTokenInfoByAccessJti of hoOidcProvider tToken.sJTI (&tPairedRefreshToken)
+            If (tPairedRefreshToken.sJTI <> "") ;
+                Function_Return (not(tPairedRefreshToken.bRevoked))
+        End
+        
+        // Client credentials tokens have no user, so there is no consent to check. ID tokens have no scope.
+        If (tToken.sSubject = "" or tToken.sSubject = tToken.sClientId or tToken.sScope = "") ;
             Function_Return True
         
-        Send OnGetRefreshTokenInfo of hoOidcProvider sJTI (&tRefreshToken)
-        If (tRefreshToken.sJTI = sJTI) ;
-            Function_Return (bAllowRefreshToken and not(tRefreshToken.bUsed or tRefreshToken.bRevoked))
+        Move (StrSplitToArray(tToken.sScope, C_OIDC_CHARACTER_SPACE)) to asScopes
+        Send OnGetConsentedScopesByClientId of hoOidcProvider tToken.sSubject tToken.sClientId (&asConsentedScopes)
+        Get OidcValidateStringArray asScopes asConsentedScopes to bOk
         
-        Send OnGetRefreshTokenInfoByAccessJti of hoOidcProvider sJTI (&tAccessToken)
-        Function_Return (not(tAccessToken.bRevoked))
+        Function_Return bOk
     End_Function
     
     Function ParseFormUrlEncodedBody String sBody Boolean ByRef bHasDuplicates Returns tNameValuePair[]

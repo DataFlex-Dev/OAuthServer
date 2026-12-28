@@ -56,6 +56,16 @@ Object oWebApp is a cWebApp
                     Set psCaption to C_$View
                 End_Object
 
+                Object oConnectedApps_itm is a cWebMenuItem
+                    Set psCaption to "Connected apps"
+                    
+                    WebRegisterPath ntNavigateForward oConnectedApps
+
+                    Procedure OnClick
+                        Send NavigatePath
+                    End_Procedure
+                End_Object
+
                 Object oSignOut_itm is a cWebMenuItem
                     Set psCaption to C_$LogOut
 
@@ -151,6 +161,7 @@ Object oWebApp is a cWebApp
     // Setup the custom resolver for the default provider (this is loaded because we use the Oidc\OidcDefaultHandler.wo)
     Set phoClaimResolver of oOidcDefaultProvider to oMyResolver
     
+    Use ConnectedApps.wo
     Use Dashboard.wo
     Set phoDefaultView to oDashboard
     
