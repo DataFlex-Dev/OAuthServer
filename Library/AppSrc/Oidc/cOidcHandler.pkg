@@ -1572,6 +1572,10 @@ Class cOidcHandler is a cWebHttpHandler
             Send OnValidateToken of hoOidcProvider sToken (&bOk) (&tToken)
         End
         
+        // A valid signature says nothing about revocation (RFC 7662 section 2.2)
+        If (bOk) ;
+            Get IsTokenActive hoOidcProvider tToken.sJTI True to bOk
+        
         Get Create (RefClass(cJsonObject)) to hoJson
         Send InitializeJsonType of hoJson jsonTypeObject
         
@@ -1760,6 +1764,10 @@ Class cOidcHandler is a cWebHttpHandler
         
         Send OnValidateToken of hoOidcProvider sToken (&bOk) (&tToken)
         
+        // Rejects revoked access tokens, and refresh tokens presented as access tokens
+        If (bOk) ;
+            Get IsTokenActive hoOidcProvider tToken.sJTI False to bOk
+        
         If (not(bOk)) Begin
             Send SetResponseStatus C_OIDC_RESPONSE_STATUS_UNAUTHORIZED C_OIDC_RESPONSE_REASON_UNAUTHORIZED
             Move (SFormat(C_OIDC_HTTP_HEADER_VALUE_WWW_AUTH_BEARER, C_OIDC_ERR_DESC_INVALID_TOKEN)) to sHeaderValue
@@ -1782,6 +1790,23 @@ Class cOidcHandler is a cWebHttpHandler
         End
         
         Function_Return True
+    End_Function
+    
+    // Looks up whether an issued token may still be used. A refresh token is inactive once used or revoked,
+    // an access token once the refresh token issued with it is revoked.
+    // Access tokens issued without a refresh token have no record and stay active until they expire.
+    Function IsTokenActive Handle hoOidcProvider String sJTI Boolean bAllowRefreshToken Returns Boolean
+        tOidcRefreshToken tRefreshToken tAccessToken
+        
+        If (sJTI = "") ;
+            Function_Return True
+        
+        Send OnGetRefreshTokenInfo of hoOidcProvider sJTI (&tRefreshToken)
+        If (tRefreshToken.sJTI = sJTI) ;
+            Function_Return (bAllowRefreshToken and not(tRefreshToken.bUsed or tRefreshToken.bRevoked))
+        
+        Send OnGetRefreshTokenInfoByAccessJti of hoOidcProvider sJTI (&tAccessToken)
+        Function_Return (not(tAccessToken.bRevoked))
     End_Function
     
     Function ParseFormUrlEncodedBody String sBody Boolean ByRef bHasDuplicates Returns tNameValuePair[]

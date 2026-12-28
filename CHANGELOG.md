@@ -32,6 +32,7 @@ Current Version: 1.1.3
 - **Security:** fixed `prompt=select_account` and unknown `prompt` values issuing a code without checking login and consent.
 - **Security:** fixed confidential clients being able to skip PKCE by leaving out `code_verifier` after sending a `code_challenge`. A missing `code_challenge_method` now defaults to `plain`, and unknown methods are rejected for all clients.
 - **Security:** fixed disabled clients still being able to use the token, introspection and revocation endpoints.
+- **Security:** fixed `/userinfo` and introspection accepting revoked tokens, and `/userinfo` accepting a refresh token as access token. Access tokens issued without a refresh token cannot be revoked yet and stay valid until they expire.
 
 ### Action needed when upgrading
 - **Roles:** users now only get scopes granted by their roles or a default role, including `openid` and `offline_access`. Before upgrading, check that no client relied on a scope that no role grants.
